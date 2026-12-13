@@ -1,0 +1,58 @@
+name: DAST Remediation Rescan
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'remediation/juice-shop/**'
+      - 'scripts/dast/remediation-*'
+      - 'scripts/dast/compare-remediation.py'
+      - 'scripts/dast/check-api-scope.py'
+      - 'scripts/dast/check-thresholds.py'
+      - 'security/openapi.yaml'
+      - 'security/zap/**'
+      - '.github/workflows/dast-remediation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  remediation-rescan:
+    name: Re-escaneo pasivo CSP y CORS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verificar scripts y descargar imagenes fijadas
+        run: |
+          set -euo pipefail
+          bash -n scripts/dast/remediation-rescan.sh
+          python3 -m py_compile scripts/dast/remediation-headers.py scripts/dast/compare-remediation.py
+          python3 -c 'import yaml'
+          docker pull bkimminich/juice-shop@sha256:4ad6595d7d2163136f8e54aaf6a38dea37aa1d470f46cd4da1160e659f6ccccd
+          docker pull ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+      - name: Comparar original y remediada mediante DAST pasivo
+        run: bash scripts/dast/remediation-rescan.sh
+      - name: Verificar evidencias
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          manifests=(reports/dast-remediation/rescan-*/SHA256SUMS.txt)
+          test "${#manifests[@]}" -eq 1
+          cd "$(dirname "${manifests[0]}")"
+          sha256sum --strict -c SHA256SUMS.txt
+      - name: Publicar evidencias de remediacion
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dast-remediation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            reports/dast-remediation/**
+            !reports/dast-remediation/**/zap-work/**
+          retention-days: 30
+          if-no-files-found: error
