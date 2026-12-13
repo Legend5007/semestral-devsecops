@@ -1,0 +1,4 @@
+# Ignorar reglas y carpetas de terceros
+security/semgrep-rules/
+node_modules/
+reports/

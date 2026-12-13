@@ -1,0 +1,12 @@
+# Reportes generados localmente (se crean en CI)
+reports/*.json
+reports/*.txt
+
+# Archivos comprimidos y binarios
+*.tar.gz
+*.zip
+gitleaks
+
+# Dependencias de Node (si las hubiera)
+node_modules/
+reports/

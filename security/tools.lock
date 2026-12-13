@@ -4,4 +4,4 @@
 semgrep        | 1.189.0 | https://github.com/semgrep/semgrep/releases | via-pipx | 2026-12-13 | I2
 gitleaks       | 8.18.2  | https://github.com/gitleaks/gitleaks/releases | sha256:linux_x64 | 2026-12-13 | I2
 redocly-cli    | 2.91.0  | https://www.npmjs.com/package/@redocly/cli | via-npm | 2026-12-13 | I2
-semgrep-rules  | TBD     | https://github.com/semgrep/semgrep-rules (commit) | commit:TBD | 2026-12-13 | I2
+semgrep-rules  | 42b26ef | https://github.com/semgrep/semgrep-rules | commit:42b26ef | 2026-12-13 | I2
