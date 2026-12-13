@@ -1,0 +1,10 @@
+name: Approval test
+on: workflow_dispatch
+permissions: {}
+jobs:
+  approval-test:
+    if: github.ref == 'refs/heads/main'
+    environment: staging-active
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Aprobacion recibida. No hay escaneo."
