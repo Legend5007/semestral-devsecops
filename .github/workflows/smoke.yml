@@ -1,0 +1,16 @@
+name: Smoke
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verificar runner
+        run: |
+          echo "Runner de prueba; no realiza escaneos"
+          date -u +%FT%TZ
+          docker version
