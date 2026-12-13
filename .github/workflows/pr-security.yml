@@ -1,0 +1,40 @@
+name: PR Security
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  pr-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Comprobaciones y escaneo pasivo
+        id: scan
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/run-pr.sh
+      - name: Metadatos y hashes
+        if: always()
+        run: bash scripts/evidence.sh
+      - name: Conservar reportes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pr-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Aplicar resultado obligatorio
+        if: always()
+        run: test "${{ steps.scan.outcome }}" = success
+      - name: Limpieza
+        if: always()
+        run: bash scripts/cleanup.sh
