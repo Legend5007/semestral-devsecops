@@ -9,3 +9,4 @@ gitleaks
 
 # Dependencias de Node (si las hubiera)
 node_modules/
+reports/
