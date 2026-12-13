@@ -1,18 +1,16 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
-
-REPORT_DIR="reports"
-mkdir -p "$REPORT_DIR"
-
-echo "Validando OpenAPI..."
-npx --no-install redocly lint security/openapi.yaml > "$REPORT_DIR/openapi-lint.txt" 2>&1 || EXIT_CODE=$?
-
-if [ "${EXIT_CODE:-0}" -eq 1 ]; then
-  echo "❌ Redocly encontró errores en el contrato OpenAPI."
-  cat "$REPORT_DIR/openapi-lint.txt"
-  exit 1
-elif [ "${EXIT_CODE:-0}" -ne 0 ]; then
-  echo "❌ Redocly falló con error técnico."
-  exit 1
-fi
-echo "✅ Contrato OpenAPI válido."
+mkdir -p reports
+command -v redocly >/dev/null || exit 3
+command -v jq >/dev/null || exit 3
+[ -s security/openapi.yaml ] || exit 3
+rc=0
+redocly lint --config security/redocly.yaml --format=json \
+ security/openapi.yaml > reports/openapi-lint.json \
+ 2> reports/openapi-lint.txt || rc=$?
+jq -e '(.problems|type)=="array" and (.totals.errors|type)=="number"' \
+ reports/openapi-lint.json >/dev/null || exit 3
+n=$(jq '.totals.errors' reports/openapi-lint.json)
+if [ "$rc" -eq 1 ] && [ "$n" -gt 0 ]; then exit 1; fi
+if [ "$rc" -eq 0 ] && [ "$n" -eq 0 ]; then exit 0; fi
+exit 3
