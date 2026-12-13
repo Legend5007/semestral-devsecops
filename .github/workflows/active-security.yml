@@ -1,36 +1,78 @@
 name: Active Security
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   active-security:
     if: github.ref == 'refs/heads/main'
     environment: staging-active
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+
+    defaults:
+      run:
+        shell: bash
+
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Checkout del repositorio
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+
+      - name: Preparar directorio de reportes
+        run: mkdir -p reports
+
+      - name: Verificar scripts requeridos
+        run: |
+          REQUIRED_SCRIPTS=(
+            "scripts/run-active.sh"
+            "scripts/evidence-active.sh"
+            "scripts/cleanup.sh"
+          )
+
+          for SCRIPT in "${REQUIRED_SCRIPTS[@]}"; do
+            if [ ! -s "$SCRIPT" ]; then
+              echo "::error::Script requerido no disponible: $SCRIPT"
+              exit 1
+            fi
+
+            bash -n "$SCRIPT"
+          done
+
       - name: Validar alcance y escanear
         id: scan
         continue-on-error: true
         run: bash scripts/run-active.sh
+
       - name: Evidencia e integridad
         if: always()
-        run: bash scripts/evidence.sh
+        run: bash scripts/evidence-active.sh
+
       - name: Conservar reportes
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: active-${{ github.run_id }}-${{ github.run_attempt }}
           path: reports/
           if-no-files-found: error
           retention-days: 30
+
       - name: Resultado de ejecucion
         if: always()
-        run: test "${{ steps.scan.outcome }}" = success
+        env:
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+        run: |
+          if [ "$SCAN_OUTCOME" != "success" ]; then
+            echo "::error::El analisis activo no fue superado."
+            exit 1
+          fi
+
+          echo "Analisis activo superado."
+
       - name: Limpieza
         if: always()
         run: bash scripts/cleanup.sh
