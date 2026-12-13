@@ -1,0 +1,333 @@
+name: DAST Passive Security Scan
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  dast-passive:
+
+    name: DAST Pasivo - ZAP
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 25
+
+    env:
+
+      DAST_OUTPUT_ROOT: ${{ github.workspace }}/reports/dast
+
+      JUICE_IMAGE: bkimminich/juice-shop@sha256:4ad6595d7d2163136f8e54aaf6a38dea37aa1d470f46cd4da1160e659f6ccccd
+
+      ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+
+    steps:
+
+      # =============================================
+      # 1. DESCARGAR REPOSITORIO
+      # =============================================
+
+      - name: Checkout del repositorio
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      # =============================================
+      # 2. VERIFICAR ENTORNO
+      # =============================================
+
+      - name: Verificar runner y herramientas
+        run: |
+          set -euo pipefail
+
+          echo "=== FECHA UTC ==="
+          date -u +%Y-%m-%dT%H:%M:%SZ
+
+          echo "=== SISTEMA OPERATIVO ==="
+          cat /etc/os-release
+
+          echo "=== DOCKER ==="
+          docker version
+
+          echo "=== PYTHON ==="
+          python3 --version
+
+          echo "=== COMMIT ==="
+          git rev-parse HEAD
+
+          echo "=== URL DE EJECUCION ==="
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      # =============================================
+      # 3. VERIFICAR SCRIPTS
+      # =============================================
+
+      - name: Validar scripts DAST
+        run: |
+          set -euo pipefail
+
+          bash -n scripts/dast/passive-scan.sh
+
+          python3 -m py_compile \
+            scripts/dast/check-thresholds.py
+
+          test -s security/zap/passive-rules.tsv
+
+          test -s security/zap/policy.md
+
+          test -s security/zap/tools.lock
+
+      # =============================================
+      # 4. DESCARGAR IMAGENES FIJADAS
+      # =============================================
+
+      - name: Descargar imagenes Docker
+        run: |
+          set -euo pipefail
+
+          docker pull "$JUICE_IMAGE"
+
+          docker pull "$ZAP_IMAGE"
+
+          echo "=== DIGEST JUICE SHOP ==="
+
+          docker image inspect "$JUICE_IMAGE" \
+            --format '{{json .RepoDigests}}'
+
+          echo "=== DIGEST ZAP ==="
+
+          docker image inspect "$ZAP_IMAGE" \
+            --format '{{json .RepoDigests}}'
+
+      # =============================================
+      # 5. CREAR RED INTERNA
+      # =============================================
+
+      - name: Crear red Docker aislada
+        run: |
+          set -euo pipefail
+
+          docker network create \
+            --internal \
+            devsecops-lab
+
+          test "$(docker network inspect devsecops-lab \
+            --format '{{.Internal}}')" = "true"
+
+          docker network inspect devsecops-lab
+
+      # =============================================
+      # 6. DESPLEGAR APLICACION
+      # =============================================
+
+      - name: Desplegar OWASP Juice Shop
+        run: |
+          set -euo pipefail
+
+          docker run -d \
+            --name juice-shop \
+            --network devsecops-lab \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            "$JUICE_IMAGE"
+
+          docker ps
+
+          echo "=== USUARIO DEL CONTENEDOR ==="
+
+          docker inspect juice-shop \
+            --format '{{.Config.User}}'
+
+          echo "=== VERIFICACION DE PUERTOS ==="
+
+          test -z "$(docker port juice-shop)"
+
+          echo "OK: No existen puertos publicados."
+
+      # =============================================
+      # 7. COMPROBAR DISPONIBILIDAD
+      # =============================================
+
+      - name: Esperar disponibilidad de Juice Shop
+        run: |
+          set -euo pipefail
+
+          for attempt in $(seq 1 36); do
+
+            if docker exec juice-shop node -e '
+              const http = require("http");
+
+              const req = http.get(
+                "http://127.0.0.1:3000/",
+                res => {
+                  res.resume();
+                  process.exit(
+                    res.statusCode === 200 ? 0 : 1
+                  );
+                }
+              );
+
+              req.on("error", () => process.exit(1));
+
+              req.setTimeout(3000, () => {
+                req.destroy();
+                process.exit(1);
+              });
+            '; then
+
+              echo "OK: Juice Shop disponible."
+              exit 0
+
+            fi
+
+            echo "Intento $attempt de 36"
+
+            sleep 5
+
+          done
+
+          echo "ERROR: Juice Shop no esta disponible."
+
+          docker logs --tail 50 juice-shop
+
+          exit 3
+
+      # =============================================
+      # 8. EJECUTAR DAST PASIVO
+      # =============================================
+
+      - name: Ejecutar ZAP Baseline Scan
+        run: |
+          set -euo pipefail
+
+          bash scripts/dast/passive-scan.sh
+
+      # =============================================
+      # 9. EVALUAR UMBRALES
+      # =============================================
+
+      - name: Evaluar politica de seguridad DAST
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+
+          shopt -s nullglob
+
+          reports=(
+            "$DAST_OUTPUT_ROOT"/passive-*/zap-baseline.json
+          )
+
+          if [ "${#reports[@]}" -ne 1 ]; then
+
+            echo "ERROR: Se esperaba exactamente un reporte JSON."
+
+            exit 3
+
+          fi
+
+          REPORT_DIR="$(dirname "${reports[0]}")"
+
+          set +e
+
+          python3 scripts/dast/check-thresholds.py \
+            "${reports[0]}" \
+            2>&1 | tee "$REPORT_DIR/thresholds.log"
+
+          STATUS=("${PIPESTATUS[@]}")
+
+          set -e
+
+          if [ "${STATUS[1]}" -ne 0 ]; then
+            exit 3
+          fi
+
+          (
+            cd "$REPORT_DIR"
+
+            test -s SHA256SUMS.txt
+
+            sha256sum thresholds.log >> SHA256SUMS.txt
+          )
+
+          exit "${STATUS[0]}"
+
+      # =============================================
+      # 10. VERIFICAR EVIDENCIAS
+      # =============================================
+
+      - name: Verificar integridad SHA-256
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+
+          shopt -s nullglob
+
+          manifests=(
+            "$DAST_OUTPUT_ROOT"/passive-*/SHA256SUMS.txt
+          )
+
+          if [ "${#manifests[@]}" -eq 0 ]; then
+
+            echo "ERROR: No existen manifiestos SHA-256."
+
+            exit 3
+
+          fi
+
+          for manifest in "${manifests[@]}"; do
+
+            (
+              cd "$(dirname "$manifest")"
+
+              echo "=== VERIFICANDO EVIDENCIAS ==="
+
+              sha256sum -c SHA256SUMS.txt
+            )
+
+          done
+
+      # =============================================
+      # 11. PUBLICAR ARTEFACTOS
+      # =============================================
+
+      - name: Publicar evidencias DAST
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+
+          name: dast-passive-${{ github.run_id }}-${{ github.run_attempt }}
+
+          path: |
+            reports/dast/passive-*/zap-baseline.html
+            reports/dast/passive-*/zap-baseline.json
+            reports/dast/passive-*/zap.yaml
+            reports/dast/passive-*/passive-rules.tsv
+            reports/dast/passive-*/metadata.txt
+            reports/dast/passive-*/scan.log
+            reports/dast/passive-*/thresholds.log
+            reports/dast/passive-*/SHA256SUMS.txt
+
+          retention-days: 30
+
+          if-no-files-found: error
+
+      # =============================================
+      # 12. LIMPIAR LABORATORIO
+      # =============================================
+
+      - name: Eliminar laboratorio temporal
+        if: always()
+        run: |
+
+          docker rm -f juice-shop 2>/dev/null || true
+
+          docker network rm devsecops-lab 2>/dev/null || true
+
+          echo "Limpieza del laboratorio finalizada."
+
