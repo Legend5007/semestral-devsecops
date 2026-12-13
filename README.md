@@ -4,9 +4,9 @@ Proyecto semestral de seguridad CI/CD basado en OWASP.
 
 ## Integrantes
 
-- I1: Infraestructura y seguridad CI/CD.
-- I2: Análisis estático SAST.
-- I3: Análisis dinámico DAST.
+- Jeremy Ramos: Infraestructura y seguridad CI/CD.
+- Brayan Ortega: Análisis estático SAST.
+- Iker Forbes: Análisis dinámico DAST.
 
 ## Herramientas
 
