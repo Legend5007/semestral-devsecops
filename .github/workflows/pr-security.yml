@@ -83,6 +83,9 @@ jobs:
       # 8. Generar evidencias
       - name: Guardar metadatos y hashes
         if: always()
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/evidence.sh
 
       # 9. Conservar reportes
