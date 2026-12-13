@@ -158,45 +158,68 @@ jobs:
         run: |
           set -euo pipefail
 
-          for attempt in $(seq 1 36); do
+          echo "=== VERIFICACION HTTP DESDE LA RED DAST ==="
 
-            if docker exec juice-shop node -e '
-              const http = require("http");
+          if docker run --rm \
+            --network devsecops-lab \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --entrypoint python3 \
+            "$ZAP_IMAGE" \
+            -u -c '
+          import http.client
+          import time
+          import sys
 
-              const req = http.get(
-                "http://127.0.0.1:3000/",
-                res => {
-                  res.resume();
-                  process.exit(
-                    res.statusCode === 200 ? 0 : 1
-                  );
-                }
-              );
+          for attempt in range(1, 37):
+              connection = None
 
-              req.on("error", () => process.exit(1));
+              try:
+                  connection = http.client.HTTPConnection(
+                      "juice-shop",
+                      3000,
+                      timeout=5
+                  )
 
-              req.setTimeout(3000, () => {
-                req.destroy();
-                process.exit(1);
-              });
-            '; then
+                  connection.request("GET", "/")
+                  response = connection.getresponse()
 
-              echo "OK: Juice Shop disponible."
-              exit 0
+                  print(
+                      f"Intento {attempt}/36: HTTP {response.status}",
+                      flush=True
+                  )
 
-            fi
+                  if response.status == 200:
+                      print("OK: Juice Shop disponible.")
+                      sys.exit(0)
 
-            echo "Intento $attempt de 36"
+              except Exception as error:
+                  print(
+                      f"Intento {attempt}/36: {error}",
+                      flush=True
+                  )
 
-            sleep 5
+              finally:
+                  if connection is not None:
+                      connection.close()
 
-          done
+              if attempt < 36:
+                  time.sleep(5)
 
-          echo "ERROR: Juice Shop no esta disponible."
+          print("ERROR: Juice Shop no esta disponible.")
+          sys.exit(3)
+          '; then
 
-          docker logs --tail 50 juice-shop
+            echo "Conectividad DAST verificada."
 
-          exit 3
+          else
+
+            echo "ERROR: Fallo la comprobacion HTTP."
+            docker ps -a
+            docker logs --tail 50 juice-shop
+            exit 3
+
+          fi
 
       # =============================================
       # 8. EJECUTAR DAST PASIVO
