@@ -1,17 +1,14 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
-
-FAILED=0
-
-bash scripts/run-semgrep.sh || FAILED=1
-bash scripts/run-gitleaks.sh || FAILED=1
-# Redocly fallará por ahora porque openapi.yaml no existe aún, lo comentamos o dejamos que falle.
-# Lo ideal es que I3 o tú creen el archivo pronto.
-bash scripts/run-redocly.sh || FAILED=1
-
-if [ "$FAILED" -eq 1 ]; then
-  echo "❌ Una o más herramientas de seguridad fallaron. Bloqueando PR."
-  exit 1
-fi
-echo "✅ Todas las pruebas de seguridad pasaron."
-exit 0
+mkdir -p reports; final=0
+: > reports/static-status.txt
+for t in semgrep gitleaks redocly; do
+  rc=0; bash "scripts/run-$t.sh" || rc=$?
+  echo "$t: $rc" >> reports/static-status.txt
+  case "$rc" in
+    0) ;;
+    1) [ "$final" = 3 ] || final=1 ;;
+    *) final=3 ;;
+  esac
+done
+exit "$final"
