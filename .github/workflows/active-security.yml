@@ -1,0 +1,36 @@
+name: Active Security
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  active-security:
+    if: github.ref == 'refs/heads/main'
+    environment: staging-active
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validar alcance y escanear
+        id: scan
+        continue-on-error: true
+        run: bash scripts/run-active.sh
+      - name: Evidencia e integridad
+        if: always()
+        run: bash scripts/evidence.sh
+      - name: Conservar reportes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: active-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Resultado de ejecucion
+        if: always()
+        run: test "${{ steps.scan.outcome }}" = success
+      - name: Limpieza
+        if: always()
+        run: bash scripts/cleanup.sh
