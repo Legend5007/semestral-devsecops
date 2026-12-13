@@ -1,0 +1,6 @@
+# Herramientas fijadas - DAST I3
+# nombre | version | imagen fijada | fecha revision | responsable
+
+ZAP | 2.17.1 | ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c | 2026-12-13 | I3
+
+Juice Shop | imagen fijada por digest | bkimminich/juice-shop@sha256:4ad6595d7d2163136f8e54aaf6a38dea37aa1d470f46cd4da1160e659f6ccccd | 2026-12-13 | I3
