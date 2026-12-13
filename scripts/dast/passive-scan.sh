@@ -121,7 +121,8 @@ mkdir -p "$ZAP_WORK"
 
 # Permitir que el usuario interno de ZAP escriba reportes.
 # La carpeta superior creada por mktemp permanece privada.
-chmod 777 "$ZAP_WORK"
+chgrp "$(id -g)" "$ZAP_WORK"
+chmod 770 "$ZAP_WORK"
 
 cp "$RULES_FILE" "$ZAP_WORK/passive-rules.tsv"
 cp "$RULES_FILE" "$REPORT_DIR/passive-rules.tsv"
@@ -178,6 +179,7 @@ echo "=========================================="
 set +e
 
 docker run --rm \
+    --group-add "$(id -g)" \
     --network "$NETWORK" \
     -v "$ZAP_WORK:/zap/wrk:rw" \
     "$ZAP_IMAGE" \
