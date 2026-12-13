@@ -1,25 +1,19 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
-
-REPORT_DIR="reports"
-mkdir -p "$REPORT_DIR"
-
-echo "Ejecutando Semgrep..."
-# --error no se usa para que el script guarde el JSON antes de fallar
-semgrep scan \
-  --config security/semgrep-rules \
-  --metrics off \
-  --json \
-  --output "$REPORT_DIR/semgrep.json" \
-  . || true
-
-# Evaluar la política: cuántos errores de severidad ERROR hay
-ERROR_COUNT=$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' "$REPORT_DIR/semgrep.json")
-
-if [ "$ERROR_COUNT" -gt 0 ]; then
-  echo "❌ Semgrep encontró $ERROR_COUNT hallazgos de severidad ERROR. Bloqueando."
-  exit 1
-else
-  echo "✅ Semgrep no encontró hallazgos de severidad ERROR."
-  exit 0
-fi
+mkdir -p reports
+f=reports/semgrep.json
+rm -f "$f"
+command -v semgrep >/dev/null || exit 3
+command -v jq >/dev/null || exit 3
+rc=0
+semgrep scan --strict --config security/semgrep-rules \
+  --metrics off --json --output "$f" . \
+  > reports/semgrep.log 2>&1 || rc=$?
+[ "$rc" -eq 0 ] || exit 3
+[ -s "$f" ] || exit 3
+jq -e '(.results|type)=="array" and (.errors|type)=="array" and (.errors|length)==0 and all(.results[]; (.extra.severity|type)=="string")' \
+  "$f" >/dev/null || exit 3
+n=$(jq '[.results[]|select(.extra.severity=="ERROR")]|length' "$f")
+printf 'ERROR: %s\n' "$n"
+if [ "$n" -gt 0 ]; then exit 1; fi
+exit 0
