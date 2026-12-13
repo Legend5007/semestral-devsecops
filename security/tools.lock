@@ -1,0 +1,7 @@
+# Herramientas fijadas — Análisis estático (I2)
+# Formato: nombre | versión | fuente oficial | checksum/digest | fecha revisión | revisor
+
+semgrep        | TBD | https://github.com/semgrep/semgrep/releases | sha256:TBD | 2026-XX-XX | I2
+gitleaks       | TBD | https://github.com/gitleaks/gitleaks/releases | sha256:TBD | 2026-XX-XX | I2
+redocly-cli    | TBD | https://www.npmjs.com/package/@redocly/cli | lockfile:TBD | 2026-XX-XX | I2
+semgrep-rules  | TBD | https://github.com/semgrep/semgrep-rules (commit) | commit:TBD | 2026-XX-XX | I2
