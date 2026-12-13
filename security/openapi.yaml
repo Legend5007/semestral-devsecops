@@ -6,21 +6,14 @@ info:
     name: MIT
 servers:
   - url: http://app:3000
-security:
-  - bearerAuth: []
 paths:
   /api/Products:
     get:
       summary: Lista los productos
       operationId: getProducts
+      security: [] # Público por defecto en Juice Shop
       responses:
         '200':
           description: OK
-        '401':
-          description: No autorizado
-components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+        '400':
+          description: Bad Request

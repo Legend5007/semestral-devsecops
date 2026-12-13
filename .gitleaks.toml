@@ -1,5 +1,6 @@
-# Configuración de Gitleaks para ignorar falsos positivos conocidos
 title = "Gitleaks Config"
+[extend]
+useDefault = true
 
 [allowlist]
 description = "Ignorar reglas de terceros y reportes"
