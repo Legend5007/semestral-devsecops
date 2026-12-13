@@ -19,7 +19,9 @@ ZAP_VERSION="2.17.1"
 
 ZAP_IMAGE="ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c"
 
+APP_IMAGE="bkimminich/juice-shop@sha256:4ad6595d7d2163136f8e54aaf6a38dea37aa1d470f46cd4da1160e659f6ccccd"
 RULES_FILE="$REPO_ROOT/security/zap/passive-rules.tsv"
+THRESHOLD_CHECK="$REPO_ROOT/scripts/dast/check-thresholds.py"
 
 # ==================================================
 # 1. CONFIGURACION DEL ENTORNO
@@ -93,8 +95,28 @@ if [ "$(docker inspect "$APP_CONTAINER" --format '{{len .NetworkSettings.Network
     exit 3
 fi
 
-if [ -n "$(docker port "$APP_CONTAINER")" ]; then
+if ! PORTS="$(docker port "$APP_CONTAINER")"; then
+    echo "ERROR: No se pudieron verificar los puertos."
+    exit 3
+fi
+
+if [ -n "$PORTS" ]; then
     echo "ERROR: Juice Shop tiene puertos publicados."
+    exit 3
+fi
+
+if ! EXPECTED_IMAGE_ID="$(docker image inspect "$APP_IMAGE" --format '{{.Id}}')" ||
+   ! RUNNING_IMAGE_ID="$(docker inspect "$APP_CONTAINER" --format '{{.Image}}')" ||
+   [ -z "$EXPECTED_IMAGE_ID" ] ||
+   [ "$EXPECTED_IMAGE_ID" != "$RUNNING_IMAGE_ID" ]; then
+    echo "ERROR: Imagen de aplicacion no autorizada o no disponible."
+    exit 3
+fi
+
+echo "OK: Imagen autorizada verificada."
+
+if ! command -v python3 >/dev/null 2>&1 || [ ! -s "$THRESHOLD_CHECK" ]; then
+    echo "ERROR: Evaluador de umbrales no disponible."
     exit 3
 fi
 
@@ -144,7 +166,8 @@ echo "Directorio de reportes: $REPORT_DIR"
     echo "Version ZAP: $ZAP_VERSION"
     echo "Imagen ZAP: $ZAP_IMAGE"
 
-    echo "Imagen aplicacion: $(docker inspect "$APP_CONTAINER" --format '{{.Image}}')"
+    echo "Imagen aplicacion fijada: $APP_IMAGE"
+    echo "Imagen aplicacion: $RUNNING_IMAGE_ID"
 
     echo "Entorno: $ENVIRONMENT"
 
@@ -179,6 +202,9 @@ echo "=========================================="
 set +e
 
 docker run --rm \
+    --pull=never \
+    --cap-drop ALL \
+    --security-opt no-new-privileges:true \
     --group-add "$(id -g)" \
     --network "$NETWORK" \
     -v "$ZAP_WORK:/zap/wrk:rw" \
@@ -198,7 +224,10 @@ set -e
 
 ZAP_RESULT="${STATUS[0]}"
 TEE_RESULT="${STATUS[1]}"
-RESULT="$ZAP_RESULT"
+case "$ZAP_RESULT" in
+    0|1|2) RESULT="$ZAP_RESULT" ;;
+    *) RESULT=3 ;;
+esac
 
 if [ "$TEE_RESULT" -ne 0 ]; then
     echo "ERROR: No se pudo guardar correctamente el registro."
@@ -235,17 +264,49 @@ if [ ! -s "$REPORT_DIR/zap-baseline.json" ]; then
     RESULT=3
 fi
 
+# Evaluar el JSON antes de cerrar los metadatos y hashes.
+THRESHOLD_RESULT=3
+if [ -s "$REPORT_DIR/zap-baseline.json" ]; then
+    set +e
+    python3 "$THRESHOLD_CHECK" "$REPORT_DIR/zap-baseline.json" \
+        2>&1 | tee "$REPORT_DIR/thresholds.log"
+    STATUS=("${PIPESTATUS[@]}")
+    set -e
+    THRESHOLD_RESULT="${STATUS[0]}"
+    if [ "${STATUS[1]}" -ne 0 ]; then
+        THRESHOLD_RESULT=3
+    fi
+    case "$THRESHOLD_RESULT" in
+        0) ;;
+        1) if [ "$RESULT" -ne 3 ]; then RESULT=1; fi ;;
+        *) RESULT=3 ;;
+    esac
+else
+    echo "Evaluacion omitida: reporte JSON inexistente." > "$REPORT_DIR/thresholds.log"
+    RESULT=3
+fi
+
+case "$RESULT" in
+    0|2) FINAL_RESULT=0 ;;
+    1) FINAL_RESULT=1 ;;
+    *) FINAL_RESULT=3 ;;
+esac
+
+echo "Codigo evaluador: $THRESHOLD_RESULT" >> "$REPORT_DIR/metadata.txt"
 echo "Resultado evaluado: $RESULT" >> "$REPORT_DIR/metadata.txt"
+echo "Resultado final: $FINAL_RESULT" >> "$REPORT_DIR/metadata.txt"
+echo "Fecha UTC final: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$REPORT_DIR/metadata.txt"
 
 echo "Generando hashes SHA-256..."
 
-(
-    cd "$REPORT_DIR"
+if ! (
+    cd "$REPORT_DIR" || exit 3
 
     FILES=(
         "passive-rules.tsv"
         "metadata.txt"
         "scan.log"
+        "thresholds.log"
     )
 
     for FILE in zap-baseline.html zap-baseline.json zap.yaml; do
@@ -256,12 +317,15 @@ echo "Generando hashes SHA-256..."
 
     done
 
-    sha256sum "${FILES[@]}" > SHA256SUMS.txt
+    sha256sum "${FILES[@]}" > SHA256SUMS.txt || exit 3
 
     echo "=== VERIFICACION DE INTEGRIDAD ==="
 
-    sha256sum -c SHA256SUMS.txt
-)
+    sha256sum --strict -c SHA256SUMS.txt
+); then
+    echo "ERROR: No se pudo verificar la integridad de evidencias."
+    exit 3
+fi
 
 # ==================================================
 # 7. EVALUACION DE UMBRALES
@@ -283,7 +347,7 @@ case "$RESULT" in
 
     1)
         echo "ESTADO: BLOQUEADO"
-        echo "Se detectaron reglas configuradas como FAIL."
+        echo "Se detectaron reglas FAIL o hallazgos High."
         FINAL_RESULT=1
         ;;
 
