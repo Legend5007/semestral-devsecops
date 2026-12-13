@@ -1,0 +1,51 @@
+name: PR Security
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  pr-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@<SHA_CHECKOUT>
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ejecutar comprobaciones y escaneo pasivo
+        id: scan
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/run-pr.sh
+      - name: Guardar metadatos y hashes
+        if: always()
+        run: bash scripts/evidence.sh
+      - name: Conservar reportes
+        if: always()
+        uses: actions/upload-artifact@<SHA_UPLOAD>
+        with:
+          name: pr-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Aplicar resultado obligatorio
+        if: always()
+        run: test "${{ steps.scan.outcome }}" = success
+      - name: Limpieza
+        if: always()
+        run: bash scripts/cleanup.sh
+      - name: Instalar Semgrep
+        run: pipx install semgrep==1.189.0
+        
+      - name: Instalar Gitleaks
+        run: |
+          wget https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+          tar -xzf gitleaks_8.21.2_linux_x64.tar.gz
+          sudo mv gitleaks /usr/local/bin/
+          
+      - name: Instalar Redocly
+        run: sudo npm install -g @redocly/cli@2.91.0
