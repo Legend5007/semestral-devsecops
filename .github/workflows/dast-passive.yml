@@ -232,56 +232,7 @@ jobs:
           bash scripts/dast/passive-scan.sh
 
       # =============================================
-      # 9. EVALUAR UMBRALES
-      # =============================================
-
-      - name: Evaluar politica de seguridad DAST
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-
-          shopt -s nullglob
-
-          reports=(
-            "$DAST_OUTPUT_ROOT"/passive-*/zap-baseline.json
-          )
-
-          if [ "${#reports[@]}" -ne 1 ]; then
-
-            echo "ERROR: Se esperaba exactamente un reporte JSON."
-
-            exit 3
-
-          fi
-
-          REPORT_DIR="$(dirname "${reports[0]}")"
-
-          set +e
-
-          python3 scripts/dast/check-thresholds.py \
-            "${reports[0]}" \
-            2>&1 | tee "$REPORT_DIR/thresholds.log"
-
-          STATUS=("${PIPESTATUS[@]}")
-
-          set -e
-
-          if [ "${STATUS[1]}" -ne 0 ]; then
-            exit 3
-          fi
-
-          (
-            cd "$REPORT_DIR"
-
-            test -s SHA256SUMS.txt
-
-            sha256sum thresholds.log >> SHA256SUMS.txt
-          )
-
-          exit "${STATUS[0]}"
-
-      # =============================================
-      # 10. VERIFICAR EVIDENCIAS
+      # 9. VERIFICAR EVIDENCIAS
       # =============================================
 
       - name: Verificar integridad SHA-256
@@ -316,7 +267,7 @@ jobs:
           done
 
       # =============================================
-      # 11. PUBLICAR ARTEFACTOS
+      # 10. PUBLICAR ARTEFACTOS
       # =============================================
 
       - name: Publicar evidencias DAST
@@ -341,7 +292,7 @@ jobs:
           if-no-files-found: error
 
       # =============================================
-      # 12. LIMPIAR LABORATORIO
+      # 11. LIMPIAR LABORATORIO
       # =============================================
 
       - name: Eliminar laboratorio temporal

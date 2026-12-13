@@ -51,7 +51,16 @@ try:
 
         for alert in alerts:
 
-            risk = int(alert["riskcode"])
+            raw_risk = alert["riskcode"]
+
+            # ZAP utiliza cadenas numericas; admitir tambien enteros exactos.
+            # No convertir booleanos, decimales ni otros formatos ambiguos.
+            if type(raw_risk) is int:
+                risk = raw_risk
+            elif isinstance(raw_risk, str) and raw_risk in {"0", "1", "2", "3"}:
+                risk = int(raw_risk)
+            else:
+                raise ValueError("Formato de riskcode invalido")
 
             if risk not in counts:
                 raise ValueError(

@@ -201,15 +201,46 @@ echo "Directorio de evidencias: $REPORT_DIR"
 
 echo "[4/8] Validando alcance OpenAPI..."
 
-if ! python3 "$SCOPE_CHECK" \
-    "$SOURCE_SPEC" \
-    "$ZAP_WORK/openapi-runtime.json" \
-    2>&1 | tee "$REPORT_DIR/scope-validation.log"; then
+# Validar la misma copia del contrato que se conserva como evidencia.
+set +e
 
-    echo "ERROR: Alcance OpenAPI rechazado."
+python3 "$SCOPE_CHECK" \
+    "$REPORT_DIR/openapi-source.yaml" \
+    "$ZAP_WORK/openapi-runtime.json" \
+    2>&1 | tee "$REPORT_DIR/scope-validation.log"
+
+SCOPE_STATUS=("${PIPESTATUS[@]}")
+
+set -e
+
+echo "Codigo validador alcance: ${SCOPE_STATUS[0]}" >> "$REPORT_DIR/metadata.txt"
+echo "Codigo tee alcance: ${SCOPE_STATUS[1]}" >> "$REPORT_DIR/metadata.txt"
+
+if [ "${SCOPE_STATUS[0]}" -ne 0 ] ||
+   [ "${SCOPE_STATUS[1]}" -ne 0 ] ||
+   [ ! -s "$ZAP_WORK/openapi-runtime.json" ]; then
+
+    echo "ERROR: Alcance OpenAPI rechazado o error de validacion."
+    echo "Estado alcance: RECHAZADO O ERROR DE VALIDACION" >> "$REPORT_DIR/metadata.txt"
+    echo "Escaner ejecutado: No" >> "$REPORT_DIR/metadata.txt"
+    echo "Resultado final: 3" >> "$REPORT_DIR/metadata.txt"
+    echo "Fecha UTC final: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$REPORT_DIR/metadata.txt"
+
+    # Una negativa debe conservar evidencia sin inventar reportes de ZAP.
+    if ! (
+        cd "$REPORT_DIR" &&
+        sha256sum openapi-source.yaml api-passive-rules.tsv \
+            scope-validation.log metadata.txt > SHA256SUMS.txt &&
+        sha256sum --strict -c SHA256SUMS.txt
+    ); then
+        echo "ERROR: No se pudo verificar la evidencia del rechazo."
+    fi
+
     exit 3
 
 fi
+
+echo "Estado alcance: VALIDADO" >> "$REPORT_DIR/metadata.txt"
 
 cp "$ZAP_WORK/openapi-runtime.json" \
    "$REPORT_DIR/openapi-runtime.json"
@@ -224,6 +255,8 @@ set +e
 
 docker run --rm \
     --network "$NETWORK" \
+    --cap-drop ALL \
+    --security-opt no-new-privileges:true \
     --group-add "$(id -g)" \
     -v "$ZAP_WORK:/zap/wrk:rw" \
     "$ZAP_IMAGE" \
@@ -384,7 +417,7 @@ echo "[8/8] Generando y verificando hashes SHA-256..."
 
     sha256sum "${FILES[@]}" > SHA256SUMS.txt
 
-    sha256sum -c SHA256SUMS.txt
+    sha256sum --strict -c SHA256SUMS.txt
 )
 
 echo "=========================================="
