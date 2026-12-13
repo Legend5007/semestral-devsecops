@@ -6,13 +6,13 @@ mkdir -p "$REPORT_DIR"
 
 if [ -n "${BASE_SHA:-}" ] && [ -n "${HEAD_SHA:-}" ]; then
   echo "Escaneando rango del PR: $BASE_SHA..$HEAD_SHA"
-  gitleaks git --redact=100 --report-format json \
+  gitleaks git --config .gitleaks.toml --redact=100 --report-format json \
     --report-path "$REPORT_DIR/gitleaks-pr.json" \
     --log-opts="${BASE_SHA}..${HEAD_SHA}" || EXIT_CODE=$?
 else
   echo "No se definieron BASE_SHA/HEAD_SHA. Escaneando directorio actual."
-  gitleaks dir . --redact=100 --report-format json \
-    --report-path "$REPORT_DIR/gitleaks-dir.json" || EXIT_CODE=$?
+  gitleaks dir --config .gitleaks.toml --redact=100 --report-format json \
+    --report-path "$REPORT_DIR/gitleaks-dir.json" . || EXIT_CODE=$?
 fi
 
 if [ "${EXIT_CODE:-0}" -eq 1 ]; then

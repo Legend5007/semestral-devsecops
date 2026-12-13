@@ -1,0 +1,9 @@
+# Configuración de Gitleaks para ignorar falsos positivos conocidos
+title = "Gitleaks Config"
+
+[allowlist]
+description = "Ignorar reglas de terceros y reportes"
+paths = [
+    '''security/semgrep-rules/''',
+    '''reports/'''
+]
