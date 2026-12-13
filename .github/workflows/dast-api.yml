@@ -1,0 +1,239 @@
+name: DAST API Passive Security Scan
+
+on:
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  dast-api-passive:
+
+    name: DAST API Pasivo - ZAP
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 25
+
+    env:
+
+      DAST_API_OUTPUT_ROOT: ${{ github.workspace }}/reports/dast-api
+
+      ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+
+      JUICE_IMAGE: bkimminich/juice-shop@sha256:4ad6595d7d2163136f8e54aaf6a38dea37aa1d470f46cd4da1160e659f6ccccd
+
+    steps:
+
+      # =============================================
+      # 1. DESCARGAR REPOSITORIO
+      # =============================================
+
+      - name: Descargar repositorio
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      # =============================================
+      # 2. VALIDAR HERRAMIENTAS
+      # =============================================
+
+      - name: Validar herramientas y scripts
+        run: |
+          set -euo pipefail
+
+          docker --version
+          python3 --version
+
+          python3 -c 'import yaml; print("PyYAML disponible")'
+
+          bash -n scripts/dast/api-passive-scan.sh
+
+          python3 -m py_compile \
+            scripts/dast/check-api-scope.py \
+            scripts/dast/check-thresholds.py
+
+          test -s security/openapi.yaml
+          test -s security/zap/api-passive-rules.tsv
+
+      # =============================================
+      # 3. DESCARGAR IMAGENES FIJADAS
+      # =============================================
+
+      - name: Descargar imagenes Docker
+        run: |
+          set -euo pipefail
+
+          docker pull "$ZAP_IMAGE"
+
+          docker pull "$JUICE_IMAGE"
+
+          docker image inspect "$ZAP_IMAGE" \
+            --format 'ZAP: {{.Id}}'
+
+          docker image inspect "$JUICE_IMAGE" \
+            --format 'Juice Shop: {{.Id}}'
+
+      # =============================================
+      # 4. CREAR RED AISLADA
+      # =============================================
+
+      - name: Crear red Docker interna
+        run: |
+          set -euo pipefail
+
+          docker network create \
+            --internal \
+            devsecops-lab
+
+          docker network inspect devsecops-lab \
+            --format 'Red: {{.Name}} | Interna: {{.Internal}}'
+
+      # =============================================
+      # 5. DESPLEGAR APLICACION
+      # =============================================
+
+      - name: Desplegar Juice Shop
+        run: |
+          set -euo pipefail
+
+          docker run -d \
+            --name juice-shop \
+            --network devsecops-lab \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            "$JUICE_IMAGE"
+
+          docker ps
+
+      # =============================================
+      # 6. VERIFICAR DISPONIBILIDAD API
+      # =============================================
+
+      - name: Verificar disponibilidad de la API
+        run: |
+          set -euo pipefail
+
+          docker run --rm -i \
+            --network devsecops-lab \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --entrypoint python3 \
+            "$ZAP_IMAGE" -u - <<'PY'
+          import http.client
+          import time
+          import sys
+
+          for attempt in range(1, 37):
+              connection = None
+
+              try:
+                  connection = http.client.HTTPConnection(
+                      "juice-shop", 3000, timeout=5
+                  )
+
+                  connection.request("GET", "/api/Products")
+                  response = connection.getresponse()
+
+                  print(
+                      f"Intento {attempt}/36: HTTP {response.status}"
+                  )
+
+                  if response.status == 200:
+                      print("OK: API disponible.")
+                      sys.exit(0)
+
+              except Exception as error:
+                  print(f"Intento {attempt}/36: {error}")
+
+              finally:
+                  if connection is not None:
+                      connection.close()
+
+              if attempt < 36:
+                  time.sleep(5)
+
+          print("ERROR: API no disponible.")
+          sys.exit(3)
+          PY
+
+      # =============================================
+      # 7. EJECUTAR DAST API PASIVO
+      # =============================================
+
+      - name: Ejecutar DAST API pasivo
+        run: |
+          set -euo pipefail
+
+          bash scripts/dast/api-passive-scan.sh
+
+      # =============================================
+      # 8. VERIFICAR INTEGRIDAD
+      # =============================================
+
+      - name: Verificar integridad SHA-256
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+
+          test -d "$DAST_API_OUTPUT_ROOT"
+
+          mapfile -t MANIFESTS < <(
+            find "$DAST_API_OUTPUT_ROOT" \
+              -name SHA256SUMS.txt
+          )
+
+          if [ "${#MANIFESTS[@]}" -ne 1 ]; then
+            echo "ERROR: Manifiesto inexistente o ambiguo."
+            exit 3
+          fi
+
+          cd "$(dirname "${MANIFESTS[0]}")"
+
+          sha256sum --strict -c SHA256SUMS.txt
+
+      # =============================================
+      # 9. PUBLICAR EVIDENCIAS
+      # =============================================
+
+      - name: Publicar artefactos DAST API
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+
+          name: dast-api-passive-${{ github.run_id }}-${{ github.run_attempt }}
+
+          path: |
+            reports/dast-api/api-passive-*/openapi-source.yaml
+            reports/dast-api/api-passive-*/openapi-runtime.json
+            reports/dast-api/api-passive-*/api-passive-rules.tsv
+            reports/dast-api/api-passive-*/scope-validation.log
+            reports/dast-api/api-passive-*/metadata.txt
+            reports/dast-api/api-passive-*/scan.log
+            reports/dast-api/api-passive-*/thresholds.log
+            reports/dast-api/api-passive-*/zap-api-passive.html
+            reports/dast-api/api-passive-*/zap-api-passive.json
+            reports/dast-api/api-passive-*/SHA256SUMS.txt
+
+          retention-days: 30
+
+          if-no-files-found: error
+
+      # =============================================
+      # 10. LIMPIEZA DEL LABORATORIO
+      # =============================================
+
+      - name: Eliminar laboratorio temporal
+        if: ${{ always() }}
+        run: |
+
+          docker rm -f juice-shop || true
+
+          docker network rm devsecops-lab || true
+
+          echo "Limpieza del laboratorio finalizada."
