@@ -1,80 +1,117 @@
 #!/usr/bin/env bash
-# Evidencia exclusiva de la prueba de bloqueo preventivo, no de un escaneo.
+
 set -euo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
-REPORT_DIR="${DAST_ACTIVE_REPORT_DIR:-$REPO_ROOT/reports/dast-active}"
+ROOT="$(git rev-parse --show-toplevel)"
+
+REPORT_DIR="${DAST_ACTIVE_REPORT_DIR:-$ROOT/reports/dast-active}"
+
 mkdir -p "$REPORT_DIR"
 
-RESULT=3
-if [ -s "$REPORT_DIR/execution.log" ] &&
-   [ -s "$REPORT_DIR/execution-status.txt" ] &&
-   [ "$(cat "$REPORT_DIR/execution-status.txt")" = $'Codigo script: 3\nCodigo tee: 0' ]; then
-    RESULT=0
+MODE="UNKNOWN"
+
+if [ -s "$REPORT_DIR/execution-mode.txt" ]; then
+    MODE="$(cat "$REPORT_DIR/execution-mode.txt")"
 fi
 
-GLOBAL_RESULT="$RESULT"
+RESULT=3
+STATE="EVIDENCIA INCOMPLETA O ERROR TECNICO"
+
+if [ -s "$REPORT_DIR/execution.log" ] &&
+   [ -s "$REPORT_DIR/execution-status.txt" ]; then
+
+    STATUS="$(cat "$REPORT_DIR/execution-status.txt")"
+
+    if [ "$MODE" = "PREVENTIVE" ] &&
+       [ "$STATUS" = $'Codigo script: 3\nCodigo tee: 0' ] &&
+       grep -q 'ESTADO: BLOQUEADO' "$REPORT_DIR/execution.log"; then
+
+        RESULT=0
+        STATE="BLOQUEO PREVENTIVO VERIFICADO"
+
+    elif [ "$MODE" = "SCAN_COMPLETED" ]; then
+
+        COMPLETE=1
+
+        for FILE in \
+            authorization.json \
+            active-plan.yaml \
+            lab-preparation.log \
+            readiness.log \
+            scan.log \
+            zap-status.txt \
+            zap-active.json \
+            zap-active.html \
+            thresholds.log
+        do
+            if [ ! -s "$REPORT_DIR/$FILE" ]; then
+                COMPLETE=0
+            fi
+        done
+
+        if [ "$COMPLETE" -eq 1 ]; then
+
+            case "$STATUS" in
+
+                $'Codigo script: 0\nCodigo tee: 0')
+                    RESULT=0
+                    STATE="ANALISIS COMPLETADO - UMBRALES SUPERADOS"
+                    ;;
+
+                $'Codigo script: 1\nCodigo tee: 0')
+                    RESULT=0
+                    STATE="ANALISIS COMPLETADO - BLOQUEO DE SEGURIDAD"
+                    ;;
+
+            esac
+        fi
+    fi
+fi
 
 if [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
+
     if [ "${CLEANUP_OUTCOME:-}" != "success" ] ||
        [ ! -s "$REPORT_DIR/cleanup-active.log" ]; then
-        GLOBAL_RESULT=3
+
+        RESULT=3
+        STATE="ERROR DE LIMPIEZA O EVIDENCIA INCOMPLETA"
+
     fi
 fi
 
 {
-    echo "Fecha UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "Fecha UTC: $(date -u +%FT%TZ)"
+    echo "Responsable: Integrante 3"
     echo "Commit: $(git rev-parse HEAD)"
     echo "Commit GitHub: ${GITHUB_SHA:-local}"
     echo "Run ID: ${GITHUB_RUN_ID:-local}"
     echo "Run attempt: ${GITHUB_RUN_ATTEMPT:-local}"
-    echo "Resultado limpieza: ${CLEANUP_OUTCOME:-no-verificado}"
-    echo "Codigo global de evidencias: $GLOBAL_RESULT"
+    echo "Modo: $MODE"
+    echo "Estado: $STATE"
+    echo "Version ZAP fijada: 2.17.1"
+    echo "Objetivo: http://juice-shop:3000"
+    echo "Limpieza: ${CLEANUP_OUTCOME:-no-verificada}"
+    echo "Codigo global de evidencias: $RESULT"
 
-    if [ "$GLOBAL_RESULT" -ne 0 ]; then
-        echo "Estado global: ERROR TECNICO O EVIDENCIA INCOMPLETA"
-    elif [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
-        echo "Estado global: BLOQUEO Y LIMPIEZA VERIFICADOS"
-    else
-        echo "Estado global: BLOQUEO VERIFICADO EN PRUEBA LOCAL"
-    fi
-    echo "Modo: prueba de bloqueo preventivo sin escaner"
-    echo "Recursos Docker: no creados por el componente provisional"
-    if [ "$RESULT" -eq 0 ]; then
-        echo "Estado: BLOQUEO PREVENTIVO CONFIRMADO"
-        echo "Codigo del componente: 3"
-    else
-        echo "Estado: EVIDENCIA INCOMPLETA O RESULTADO INESPERADO"
-    fi
     if [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
         echo "URL: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-    else
-        echo "URL: No aplica - prueba local"
     fi
+
 } > "$REPORT_DIR/metadata.txt"
 
-# Incluir la evidencia disponible aun cuando falte un archivo de ejecucion.
-FILES=(metadata.txt)
-for FILE in execution.log execution-status.txt cleanup-active.log; do
-    if [ -f "$REPORT_DIR/$FILE" ]; then
-        FILES+=("$FILE")
-    fi
-done
+(
+    cd "$REPORT_DIR"
 
-if ! (
-    cd "$REPORT_DIR" &&
-    sha256sum "${FILES[@]}" > SHA256SUMS.txt &&
+    find . -maxdepth 1 -type f \
+        ! -name SHA256SUMS.txt \
+        -print0 |
+        sort -z |
+        xargs -0 -r sha256sum \
+        > SHA256SUMS.txt
+
     sha256sum --strict -c SHA256SUMS.txt
-); then
-    exit 3
-fi
+) || exit 3
 
-if [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
-    if [ "${CLEANUP_OUTCOME:-}" != "success" ] ||
-       [ ! -s "$REPORT_DIR/cleanup-active.log" ]; then
-        echo "ERROR: Evidencia de limpieza incompleta."
-        exit 3
-    fi
-fi
+cat "$REPORT_DIR/metadata.txt"
 
-exit "$GLOBAL_RESULT"
+exit "$RESULT"

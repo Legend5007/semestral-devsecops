@@ -94,8 +94,11 @@ jobs:
             bash -n "$SCRIPT"
           done
 
-      - name: Control preventivo del DAST activo
+      - name: Ejecucion controlada del DAST activo
         id: scan
+        env:
+          REQUESTED_TARGET: ${{ inputs.target }}
+          DAST_ACTIVE_ENVIRONMENT: staging-active
         run: |
           set -euo pipefail
 
@@ -108,19 +111,23 @@ jobs:
             "${STATUS[0]}" "${STATUS[1]}" \
             > reports/dast-active/execution-status.txt
 
-          if [ "${STATUS[0]}" -ne 3 ] ||
-             [ "${STATUS[1]}" -ne 0 ]; then
-            echo "::error::Resultado inesperado del bloqueo preventivo."
+          if [ "${STATUS[1]}" -ne 0 ]; then
+            echo "::error::Error al registrar la ejecucion."
+            exit 3
           fi
 
-          exit 3
+          case "${STATUS[0]}" in
+            0) exit 0 ;;
+            1) exit 1 ;;
+            *) exit 3 ;;
+          esac
 
       - name: Limpieza de respaldo del laboratorio activo
         id: cleanup
         if: ${{ always() && steps.checkout.outcome == 'success' }}
         run: bash scripts/cleanup-active.sh
 
-      - name: Evidencia e integridad DAST provisional
+      - name: Evidencia e integridad DAST activo
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
           CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
