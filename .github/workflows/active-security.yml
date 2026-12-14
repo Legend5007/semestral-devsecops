@@ -1,36 +1,101 @@
 name: Active Security
+
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Objetivo del laboratorio autorizado
+        required: true
+        type: string
+        default: 'http://juice-shop:3000'
+
 permissions:
   contents: read
+
 jobs:
-  active-security:
-    if: github.ref == 'refs/heads/main'
-    environment: staging-active
+
+  validate-scope:
+    name: Validar alcance DAST activo
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 5
+
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Validar alcance y escanear
-        id: scan
-        continue-on-error: true
-        run: bash scripts/run-active.sh
-      - name: Evidencia e integridad
-        if: always()
-        run: bash scripts/evidence.sh
-      - name: Conservar reportes
-        if: always()
+
+      - name: Validacion previa sin escaneo
+        env:
+          REQUESTED_TARGET: ${{ inputs.target }}
+          REQUESTED_REF: ${{ github.ref }}
+        run: |
+          bash scripts/dast/active-preflight.sh \
+            "$REQUESTED_TARGET" \
+            "staging-active" \
+            "$REQUESTED_REF"
+
+      - name: Publicar evidencias de alcance
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: active-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/active-preflight/
+          retention-days: 30
+          if-no-files-found: error
+
+  active-security:
+    name: DAST activo protegido
+    needs: validate-scope
+    if: ${{ needs.validate-scope.result == 'success' && github.ref == 'refs/heads/main' }}
+    environment: staging-active
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Control preventivo del DAST activo
+        run: |
+          set -euo pipefail
+
+          mkdir -p reports/dast-active
+
+          RC=0
+
+          bash scripts/run-active.sh \
+            2>&1 | tee reports/dast-active/execution.log || RC=$?
+
+          {
+            echo "UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Run ID: $GITHUB_RUN_ID"
+            echo "Escaner ejecutado: No"
+            echo "Estado: Implementacion provisional"
+            echo "Codigo final: $RC"
+            echo "URL: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > reports/dast-active/metadata.txt
+
+          (
+            cd reports/dast-active
+
+            sha256sum metadata.txt execution.log > SHA256SUMS.txt
+
+            sha256sum --strict -c SHA256SUMS.txt
+          )
+
+          exit "$RC"
+
+      - name: Publicar evidencias DAST activo
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: active-${{ github.run_id }}-${{ github.run_attempt }}
-          path: reports/
-          if-no-files-found: error
+          path: reports/dast-active/
           retention-days: 30
-      - name: Resultado de ejecucion
-        if: always()
-        run: test "${{ steps.scan.outcome }}" = success
-      - name: Limpieza
-        if: always()
-        run: bash scripts/cleanup.sh
+          if-no-files-found: error
