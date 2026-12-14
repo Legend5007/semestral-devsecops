@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-mkdir -p reports
+mkdir -p reports/dast-active
 
 main() {
     : "${GITHUB_RUN_ID:?Falta GITHUB_RUN_ID}"
@@ -20,7 +20,10 @@ main() {
     echo "Fecha UTC: $(date -u +%FT%TZ)"
     echo "Ejecucion: $token"
 
-    docker info >/dev/null
+    if ! docker info >/dev/null; then
+        echo "ERROR: Docker no disponible."
+        return 3
+    fi
 
     lookup() {
         local kind="$1" name="$2"
@@ -100,4 +103,4 @@ main() {
     echo "OK: Limpieza completada y verificada."
 }
 
-main 2>&1 | tee reports/cleanup-active.log
+main 2>&1 | tee reports/dast-active/cleanup-active.log

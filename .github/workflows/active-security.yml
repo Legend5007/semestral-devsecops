@@ -2,32 +2,83 @@ name: Active Security
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Objetivo del laboratorio autorizado
+        required: true
+        type: string
+        default: 'http://juice-shop:3000'
 
 permissions:
   contents: read
 
-jobs:
-  active-security:
-    if: github.ref == 'refs/heads/main'
-    environment: staging-active
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+defaults:
+  run:
+    shell: bash
 
-    defaults:
-      run:
-        shell: bash
+jobs:
+  validate-scope:
+    name: Validar alcance DAST activo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
 
     steps:
-      - name: Checkout del repositorio
+      - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Verificar scripts de alcance
+        run: |
+          set -euo pipefail
+          test -s scripts/dast/active-preflight.sh
+          test -s scripts/dast/check-active-scope.py
+          bash -n scripts/dast/active-preflight.sh
+          python3 -m py_compile scripts/dast/check-active-scope.py
+
+      - name: Validacion previa sin escaneo
+        env:
+          REQUESTED_TARGET: ${{ inputs.target }}
+          REQUESTED_REF: ${{ github.ref }}
+        run: |
+          bash scripts/dast/active-preflight.sh \
+            "$REQUESTED_TARGET" \
+            "staging-active" \
+            "$REQUESTED_REF"
+
+      - name: Publicar evidencias de alcance
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: active-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/active-preflight/
+          retention-days: 30
+          if-no-files-found: error
+
+  active-security:
+    name: DAST activo protegido
+    needs: validate-scope
+    if: ${{ needs.validate-scope.result == 'success' && github.ref == 'refs/heads/main' }}
+    environment: staging-active
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
 
       - name: Preparar directorio de reportes
-        run: mkdir -p reports
+        run: mkdir -p reports/dast-active
 
       - name: Verificar scripts requeridos
         run: |
+          set -euo pipefail
+
           REQUIRED_SCRIPTS=(
             "scripts/run-active.sh"
             "scripts/evidence-active.sh"
@@ -37,47 +88,49 @@ jobs:
           for SCRIPT in "${REQUIRED_SCRIPTS[@]}"; do
             if [ ! -s "$SCRIPT" ]; then
               echo "::error::Script requerido no disponible: $SCRIPT"
-              exit 1
+              exit 3
             fi
 
             bash -n "$SCRIPT"
           done
 
-      - name: Validar alcance y escanear
+      - name: Control preventivo del DAST activo
         id: scan
-        continue-on-error: true
-        run: bash scripts/run-active.sh
+        run: |
+          set -euo pipefail
 
-      - name: Limpieza del laboratorio activo
+          set +e
+          bash scripts/run-active.sh 2>&1 | tee reports/dast-active/execution.log
+          STATUS=("${PIPESTATUS[@]}")
+          set -e
+
+          printf 'Codigo script: %s\nCodigo tee: %s\n' \
+            "${STATUS[0]}" "${STATUS[1]}" \
+            > reports/dast-active/execution-status.txt
+
+          if [ "${STATUS[0]}" -ne 3 ] ||
+             [ "${STATUS[1]}" -ne 0 ]; then
+            echo "::error::Resultado inesperado del bloqueo preventivo."
+          fi
+
+          exit 3
+
+      - name: Limpieza de respaldo del laboratorio activo
         id: cleanup
-        if: always()
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
         run: bash scripts/cleanup-active.sh
 
-      - name: Evidencia e integridad
-        if: always()
+      - name: Evidencia e integridad DAST provisional
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
         run: bash scripts/evidence-active.sh
 
-      - name: Conservar reportes
-        if: always()
+      - name: Publicar evidencias DAST activo
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: active-${{ github.run_id }}-${{ github.run_attempt }}
-          path: reports/
-          if-no-files-found: error
+          path: reports/dast-active/
           retention-days: 30
-
-      - name: Resultado de ejecucion
-        if: always()
-        env:
-          SCAN_OUTCOME: ${{ steps.scan.outcome }}
-          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
-        run: |
-          if [ "$SCAN_OUTCOME" != "success" ] ||
-             [ "$CLEANUP_OUTCOME" != "success" ]; then
-            echo "::error::Fallo del analisis o de la limpieza."
-            exit 1
-          fi
-
-          echo "Analisis y limpieza superados."
-
- 
+          if-no-files-found: error
