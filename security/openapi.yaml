@@ -4,6 +4,7 @@ info:
   version: 1.0.0
   license:
     name: MIT
+    url: https://opensource.org/licenses/MIT
 servers:
   - url: http://app:3000
 security:
@@ -13,11 +14,12 @@ paths:
     get:
       summary: Lista los productos
       operationId: getProducts
+      security: []
       responses:
         '200':
           description: OK
-        '401':
-          description: No autorizado
+        '400':
+          description: Bad Request
 components:
   securitySchemes:
     bearerAuth:
