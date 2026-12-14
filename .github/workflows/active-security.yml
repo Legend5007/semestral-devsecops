@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
 
   validate-scope:
@@ -22,9 +26,18 @@ jobs:
     steps:
 
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Verificar scripts de alcance
+        run: |
+          set -euo pipefail
+          test -s scripts/dast/active-preflight.sh
+          test -s scripts/dast/check-active-scope.py
+          bash -n scripts/dast/active-preflight.sh
+          python3 -m py_compile scripts/dast/check-active-scope.py
 
       - name: Validacion previa sin escaneo
         env:
@@ -38,7 +51,7 @@ jobs:
 
       - name: Publicar evidencias de alcance
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: active-preflight-${{ github.run_id }}-${{ github.run_attempt }}
           path: reports/active-preflight/
@@ -56,44 +69,46 @@ jobs:
     steps:
 
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
 
-      - name: Control preventivo del DAST activo
+      - name: Verificar scripts requeridos
         run: |
           set -euo pipefail
+          for SCRIPT in scripts/run-active.sh scripts/evidence-active.sh; do
+            test -s "$SCRIPT"
+            bash -n "$SCRIPT"
+          done
 
+      - name: Control preventivo del DAST activo
+        id: scan
+        run: |
+          set -euo pipefail
           mkdir -p reports/dast-active
 
-          RC=0
+          set +e
+          bash scripts/run-active.sh 2>&1 | tee reports/dast-active/execution.log
+          STATUS=("${PIPESTATUS[@]}")
+          set -e
 
-          bash scripts/run-active.sh \
-            2>&1 | tee reports/dast-active/execution.log || RC=$?
+          printf 'Codigo script: %s\nCodigo tee: %s\n' \
+            "${STATUS[0]}" "${STATUS[1]}" > reports/dast-active/execution-status.txt
 
-          {
-            echo "UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "Commit: $(git rev-parse HEAD)"
-            echo "Run ID: $GITHUB_RUN_ID"
-            echo "Escaner ejecutado: No"
-            echo "Estado: Implementacion provisional"
-            echo "Codigo final: $RC"
-            echo "URL: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          } > reports/dast-active/metadata.txt
+          # El componente provisional debe fallar incluso si retorna 0 por error.
+          if [ "${STATUS[0]}" -ne 3 ] || [ "${STATUS[1]}" -ne 0 ]; then
+            echo "::error::Resultado inesperado del bloqueo preventivo."
+          fi
+          exit 3
 
-          (
-            cd reports/dast-active
-
-            sha256sum metadata.txt execution.log > SHA256SUMS.txt
-
-            sha256sum --strict -c SHA256SUMS.txt
-          )
-
-          exit "$RC"
+      - name: Evidencia e integridad DAST provisional
+        if: ${{ !cancelled() }}
+        run: bash scripts/evidence-active.sh
 
       - name: Publicar evidencias DAST activo
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: active-${{ github.run_id }}-${{ github.run_attempt }}
           path: reports/dast-active/

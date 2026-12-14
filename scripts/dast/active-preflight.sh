@@ -26,6 +26,8 @@ echo "=========================================="
     echo "Tipo: Validacion previa sin escaneo"
     echo "Escaner ejecutado: No"
     echo "Run ID: ${GITHUB_RUN_ID:-local}"
+    echo "Run attempt: ${GITHUB_RUN_ATTEMPT:-local}"
+    echo "Commit GitHub: ${GITHUB_SHA:-local}"
 
     if [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
         echo "URL: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -75,11 +77,9 @@ echo "Fecha UTC final: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     >> "$REPORT_DIR/metadata.txt"
 
 (
-    cd "$REPORT_DIR"
-
+    cd "$REPORT_DIR" &&
     sha256sum metadata.txt scope-validation.log \
-        > SHA256SUMS.txt
-
+        > SHA256SUMS.txt &&
     sha256sum --strict -c SHA256SUMS.txt
 ) || exit 3
 
