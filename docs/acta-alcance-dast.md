@@ -80,4 +80,3 @@ reglas permitidas y condiciones de interrupción.
 - I1: Pendiente.
 - I2: Pendiente.
 - I3: Pendiente.
-
