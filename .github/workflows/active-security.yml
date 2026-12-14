@@ -80,6 +80,4 @@ jobs:
 
           echo "Analisis y limpieza superados."
 
-      - name: Limpieza
-        if: always()
-        run: bash scripts/cleanup.sh
+ 
