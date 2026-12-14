@@ -17,14 +17,12 @@ defaults:
     shell: bash
 
 jobs:
-
   validate-scope:
     name: Validar alcance DAST activo
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
     steps:
-
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -67,18 +65,32 @@ jobs:
     timeout-minutes: 25
 
     steps:
-
       - name: Checkout
+        id: checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
 
+      - name: Preparar directorio de reportes
+        run: mkdir -p reports/dast-active
+
       - name: Verificar scripts requeridos
         run: |
           set -euo pipefail
-          for SCRIPT in scripts/run-active.sh scripts/evidence-active.sh; do
-            test -s "$SCRIPT"
+
+          REQUIRED_SCRIPTS=(
+            "scripts/run-active.sh"
+            "scripts/evidence-active.sh"
+            "scripts/cleanup-active.sh"
+          )
+
+          for SCRIPT in "${REQUIRED_SCRIPTS[@]}"; do
+            if [ ! -s "$SCRIPT" ]; then
+              echo "::error::Script requerido no disponible: $SCRIPT"
+              exit 3
+            fi
+
             bash -n "$SCRIPT"
           done
 
@@ -86,7 +98,6 @@ jobs:
         id: scan
         run: |
           set -euo pipefail
-          mkdir -p reports/dast-active
 
           set +e
           bash scripts/run-active.sh 2>&1 | tee reports/dast-active/execution.log
@@ -94,16 +105,25 @@ jobs:
           set -e
 
           printf 'Codigo script: %s\nCodigo tee: %s\n' \
-            "${STATUS[0]}" "${STATUS[1]}" > reports/dast-active/execution-status.txt
+            "${STATUS[0]}" "${STATUS[1]}" \
+            > reports/dast-active/execution-status.txt
 
-          # El componente provisional debe fallar incluso si retorna 0 por error.
-          if [ "${STATUS[0]}" -ne 3 ] || [ "${STATUS[1]}" -ne 0 ]; then
+          if [ "${STATUS[0]}" -ne 3 ] ||
+             [ "${STATUS[1]}" -ne 0 ]; then
             echo "::error::Resultado inesperado del bloqueo preventivo."
           fi
+
           exit 3
 
+      - name: Limpieza de respaldo del laboratorio activo
+        id: cleanup
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        run: bash scripts/cleanup-active.sh
+
       - name: Evidencia e integridad DAST provisional
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
         run: bash scripts/evidence-active.sh
 
       - name: Publicar evidencias DAST activo
