@@ -24,7 +24,15 @@ de ejecución hasta completar su revisión.
 - Environment GitHub: staging-active.
 - Rama autorizada: main.
 - Objetivo: http://juice-shop:3000.
-- Red Docker interna: devsecops-lab.
+- Red Docker interna del DAST activo: devsecops-active-${token}.
+- Contenedor de aplicación: juice-shop-active-${token}.
+- Contenedor del escáner: zap-active-${token}.
+- Alias interno de la aplicación previsto: juice-shop.
+- Token de ejecución: ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.
+- Etiqueta obligatoria: devsecops.owner.
+- Valor de propiedad: ${GITHUB_REPOSITORY}:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}.
+- Los recursos del DAST activo serán exclusivos de cada ejecución.
+- Los laboratorios pasivos y de remediación quedan fuera de la limpieza activa.
 
 ## Actividades propuestas
 
@@ -72,8 +80,28 @@ Pendiente de acordar.
 
 ## Límites del análisis activo
 
-Pendientes de acordar: duración máxima,
-reglas permitidas y condiciones de interrupción.
+Las siguientes condiciones son propuestas pendientes de aprobación:
+
+- Duración máxima del análisis activo: 10 minutos.
+- Duración máxima del trabajo protegido: 25 minutos.
+- Validación previa de alcance: máximo 5 minutos.
+- Objetivo exclusivo: http://juice-shop:3000.
+- Prohibición de conexiones hacia sistemas externos.
+- Prohibición de pruebas de denegación de servicio.
+- Prohibición de utilizar datos personales o credenciales reales.
+- Revisión y aprobación previa de las reglas del escáner.
+- Interrupción ante desviaciones de alcance.
+- Interrupción ante fallos de aislamiento o errores técnicos.
+- Limpieza obligatoria de los recursos propios de cada ejecución.
+- Generación de evidencias incluso ante resultados fallidos.
+- Aprobación humana independiente para cada ejecución.
+- Bloqueo obligatorio si no existe autorización formal vigente.
+
+La implementación definitiva deberá verificar estos controles
+antes de permitir cualquier análisis activo.
+
+La ventana de ejecución y las reglas permitidas deberán ser
+acordadas expresamente por los tres integrantes.
 
 ## Aprobaciones
 
