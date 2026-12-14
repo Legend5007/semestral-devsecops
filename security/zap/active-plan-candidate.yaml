@@ -1,0 +1,66 @@
+env:
+  contexts:
+    - name: juice-shop-lab
+      urls:
+        - "http://juice-shop:3000"
+      includePaths:
+        - '^http://juice-shop:3000/?$'
+        - '^http://juice-shop:3000/api/Products$'
+
+  parameters:
+    failOnError: true
+    failOnWarning: true
+    progressToStdout: true
+    maxDuration: 600
+
+jobs:
+  - type: requestor
+    requests:
+      - url: "http://juice-shop:3000/"
+        method: GET
+        responseCode: 200
+      - url: "http://juice-shop:3000/api/Products"
+        method: GET
+        responseCode: 200
+
+  - type: activeScan-policy
+    parameters:
+      name: controlled-lab-policy
+    policyDefinition:
+      defaultStrength: Low
+      defaultThreshold: "Off"
+      rules:
+        - id: 10104
+          name: User Agent Fuzzer
+          strength: Low
+          threshold: Medium
+
+  - type: activeScan
+    parameters:
+      context: juice-shop-lab
+      policy: controlled-lab-policy
+      maxScanDurationInMins: 10
+      maxRuleDurationInMins: 2
+      threadPerHost: 1
+      delayInMs: 250
+      addQueryParam: false
+      handleAntiCSRFTokens: false
+      injectPluginIdInHeader: true
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-active.json
+      reportTitle: DAST Activo - I3
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-active.html
+      reportTitle: DAST Activo - I3

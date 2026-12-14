@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "status": "development",
+  "application": "OWASP Juice Shop",
+  "application_version": "20.5.0",
+  "target": "http://juice-shop:3000",
+  "environment": "staging-active",
+  "ref": "refs/heads/main",
+  "limits": {
+    "scan_seconds": 600,
+    "job_seconds": 1500,
+    "preflight_seconds": 300
+  },
+  "isolation": {
+    "internal_network": true,
+    "published_ports": false,
+    "privileged": false,
+    "external_targets": false,
+    "real_credentials": false,
+    "denial_of_service": false
+  },
+  "thresholds": {
+    "high": "BLOCK",
+    "medium": "WARN",
+    "low": "WARN",
+    "informational": "RECORD",
+    "technical_error": "BLOCK",
+    "incomplete_evidence": "BLOCK",
+    "cleanup_failure": "BLOCK"
+  },
+  "rules": {
+    "default": "DENY",
+    "allowed_ids": []
+  }
+}

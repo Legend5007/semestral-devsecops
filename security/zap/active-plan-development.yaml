@@ -1,0 +1,52 @@
+env:
+  contexts:
+    - name: juice-shop-lab
+      urls:
+        - "http://juice-shop:3000"
+      includePaths:
+        - 'http://juice-shop:3000/.*'
+
+  parameters:
+    failOnError: true
+    failOnWarning: true
+    progressToStdout: true
+
+jobs:
+  - type: activeScan-policy
+    parameters:
+      name: controlled-lab-policy
+    policyDefinition:
+      defaultStrength: Low
+      defaultThreshold: "Off"
+      rules: []
+
+  - type: activeScan
+    enabled: false
+    parameters:
+      context: juice-shop-lab
+      policy: controlled-lab-policy
+      maxScanDurationInMins: 10
+      maxRuleDurationInMins: 2
+      threadPerHost: 1
+      delayInMs: 250
+
+  - type: passiveScan-wait
+    enabled: false
+    parameters:
+      maxDuration: 2
+
+  - type: report
+    enabled: false
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-active.json
+      reportTitle: DAST Activo - I3
+
+  - type: report
+    enabled: false
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-active.html
+      reportTitle: DAST Activo - I3
