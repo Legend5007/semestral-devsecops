@@ -209,8 +209,9 @@ echo "SCAN_ATTEMPTED" > "$REPORT_DIR/execution-mode.txt"
 
 set +e
 
-timeout --kill-after=10s 600s \
+timeout --kill-after=5s 610s \
     docker exec "$ZAP" \
+    timeout --kill-after=10s 590s \
     /zap/zap.sh -cmd \
     -autorun /zap/wrk/active-plan.yaml \
     2>&1 | tee "$REPORT_DIR/scan.log"
