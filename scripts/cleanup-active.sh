@@ -51,8 +51,8 @@ main() {
             return 0
         fi
 
-        if [[ "$id" == $'\n' ]]; then
-            echo "ERROR: Nombre ambiguo: $name"
+        if [[ ! "$id" =~ ^[0-9a-f]{64}$ ]]; then
+            echo"ERROR: Identificador invalido o ambiguo: $name"
             return 1
         fi
 
