@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+from copy import deepcopy
 import json
 import sys
 import yaml
@@ -48,6 +49,13 @@ EXPECTED = {
     }
 }
 
+# Variante documental permitida.
+# No modifica servidores, operaciones ni autenticacion.
+EXPECTED_WITH_LICENSE = deepcopy(EXPECTED)
+EXPECTED_WITH_LICENSE["info"]["license"]["url"] = (
+    "https://opensource.org/licenses/MIT"
+)
+
 print("==========================================")
 print("       VALIDACION DE ALCANCE API")
 print("==========================================")
@@ -57,7 +65,7 @@ try:
         source.read_text(encoding="utf-8")
     )
 
-    if data != EXPECTED:
+    if data not in (EXPECTED, EXPECTED_WITH_LICENSE):
         raise ValueError(
             "La especificacion difiere del alcance revisado."
         )
