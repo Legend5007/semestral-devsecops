@@ -13,6 +13,15 @@ if [ -s "$REPORT_DIR/execution.log" ] &&
     RESULT=0
 fi
 
+GLOBAL_RESULT="$RESULT"
+
+if [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
+    if [ "${CLEANUP_OUTCOME:-}" != "success" ] ||
+       [ ! -s "$REPORT_DIR/cleanup-active.log" ]; then
+        GLOBAL_RESULT=3
+    fi
+fi
+
 {
     echo "Fecha UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "Commit: $(git rev-parse HEAD)"
@@ -20,6 +29,15 @@ fi
     echo "Run ID: ${GITHUB_RUN_ID:-local}"
     echo "Run attempt: ${GITHUB_RUN_ATTEMPT:-local}"
     echo "Resultado limpieza: ${CLEANUP_OUTCOME:-no-verificado}"
+    echo "Codigo global de evidencias: $GLOBAL_RESULT"
+
+    if [ "$GLOBAL_RESULT" -ne 0 ]; then
+        echo "Estado global: ERROR TECNICO O EVIDENCIA INCOMPLETA"
+    elif [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
+        echo "Estado global: BLOQUEO Y LIMPIEZA VERIFICADOS"
+    else
+        echo "Estado global: BLOQUEO VERIFICADO EN PRUEBA LOCAL"
+    fi
     echo "Modo: prueba de bloqueo preventivo sin escaner"
     echo "Recursos Docker: no creados por el componente provisional"
     if [ "$RESULT" -eq 0 ]; then
@@ -59,4 +77,4 @@ if [ "${GITHUB_ACTIONS:-false}" = "true" ]; then
     fi
 fi
 
-exit "$RESULT"
+exit "$GLOBAL_RESULT"
