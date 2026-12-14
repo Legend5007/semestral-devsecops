@@ -18,60 +18,24 @@ jobs:
         shell: bash
 
     steps:
-      # 1. Descargar el repositorio
       - name: Checkout del repositorio
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      # 2. Configurar Node.js
       - name: Configurar Node.js
         uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
           node-version: '22'
           package-manager-cache: false
 
-      # 3. Instalar Semgrep
-      - name: Instalar Semgrep
-        run: |
-          pipx install --force semgrep==1.189.0
-          semgrep --version
-
-      # 4. Instalar y verificar Gitleaks
-      - name: Instalar Gitleaks
-        run: |
-          TEMP_DIR="$(mktemp -d)"
-          cd "$TEMP_DIR"
-
-          BASE_URL="https://github.com/gitleaks/gitleaks/releases/download/v8.21.2"
-          ARCHIVE="gitleaks_8.21.2_linux_x64.tar.gz"
-          CHECKSUMS="gitleaks_8.21.2_checksums.txt"
-
-          curl -fsSLO "$BASE_URL/$ARCHIVE"
-          curl -fsSLO "$BASE_URL/$CHECKSUMS"
-
-          sha256sum --check --ignore-missing "$CHECKSUMS"
-
-          tar -xzf "$ARCHIVE" gitleaks
-          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
-
-          gitleaks version
-
-          cd "$GITHUB_WORKSPACE"
-          rm -rf "$TEMP_DIR"
-
-      # 5. Instalar Redocly
-      - name: Instalar Redocly
-        run: |
-          npm install -g @redocly/cli@2.91.0
-          redocly --version
-
-      # 6. Preparar directorio de reportes
       - name: Preparar directorio de reportes
         run: mkdir -p reports
 
-      # 7. Ejecutar controles de seguridad
+      - name: Instalar herramientas de seguridad
+        run: bash scripts/install-static-tools.sh
+
       - name: Ejecutar comprobaciones y escaneo pasivo
         id: scan
         continue-on-error: true
@@ -80,7 +44,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/run-pr.sh
 
-      # 8. Generar evidencias
       - name: Guardar metadatos y hashes
         if: always()
         env:
@@ -88,7 +51,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/evidence.sh
 
-      # 9. Conservar reportes
       - name: Conservar reportes
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -98,8 +60,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # 10. Aplicar Security Gate obligatorio
-      - name: Aplicar resultado obligatorio
+      - name: Aplicar Security Gate obligatorio
         if: always()
         env:
           SCAN_OUTCOME: ${{ steps.scan.outcome }}
@@ -111,7 +72,6 @@ jobs:
 
           echo "Controles de seguridad superados correctamente."
 
-      # 11. Limpieza del entorno
       - name: Limpieza
         if: always()
         run: bash scripts/cleanup.sh
